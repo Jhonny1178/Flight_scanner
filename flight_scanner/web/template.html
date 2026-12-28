@@ -301,7 +301,8 @@ function filterBar() {
 }
 
 /* ---------- widoki ---------- */
-const deals = OFFERS.filter(o => o.deal).sort((a, b) => belowCap(b) - belowCap(a) || a.p - b.p);
+const oneWayFirst = (a, b) => (a.t === "ow" ? 0 : 1) - (b.t === "ow" ? 0 : 1);   // w jedną stronę zawsze wyżej
+const deals = OFFERS.filter(o => o.deal).sort((a, b) => oneWayFirst(a, b) || belowCap(b) - belowCap(a) || a.p - b.p);
 const comboDeals = COMBOS.filter(c => c.p <= c.cap);
 const typical = OFFERS.filter(o => belowTyp(o) >= TYPICAL_DROP);
 const charters = OFFERS.filter(o => o.kind === "charter" && !o.back);   // bez odcinków powrotnych
@@ -325,15 +326,18 @@ function viewGems() {
     const key = o.w + "|" + o.t, cur = nearest.get(key);
     if (!cur || ratio(o) < ratio(cur)) nearest.set(key, o);
   }
-  const close = [...nearest.values()].sort((a, b) => ratio(a) - ratio(b)).slice(0, 12);
+  const close = [...nearest.values()].sort((a, b) => oneWayFirst(a, b) || ratio(a) - ratio(b)).slice(0, 12);
+  const cheapest = type => cheapestPerRoute(chartersHome.filter(o => o.t === type));
+  const allCharters = () => h("button", {class: "more", type: "button", onclick: () => go("czartery")}, "Wszystkie czartery (" + charters.length + ")");
   return [
     section("W Twoich limitach", "Loty, które mieszczą się w limitach z watchlisty. Te same trafiają na Telegram.",
       deals.length ? pagedRows(deals) : h("div", {class: "empty"}, "W tym skanie żaden lot nie zmieścił się w Twoich limitach. Limity są ustawione ostro, więc perełki trafiają się rzadko.")),
     comboDeals.length ? section("Sklejki w limicie", "Lot tam i osobny lot z powrotem, razem poniżej limitu w dwie strony.", comboDeals.map(comboCard)) : null,
-    chartersHome.length ? section("Najtańsze czartery z Polski", "Po jednym najtańszym locie na każdy kierunek, od najtańszych. Komplet jest w zakładce Czartery.",
-      pagedRows(cheapestPerRoute(chartersHome).slice(0, 10)),
-      h("button", {class: "more", type: "button", onclick: () => go("czartery")}, "Wszystkie czartery (" + charters.length + ")")) : null,
-    close.length ? section("Najbliżej limitu", "Najtańszy lot dla każdego kierunku, któremu najmniej brakuje do limitu.", pagedRows(close)) : null,
+    cheapest("ow").length ? section("Najtańsze czartery w jedną stronę z Polski", "Po jednym najtańszym locie na każdy kierunek, od najtańszych. Komplet jest w zakładce Czartery.",
+      pagedRows(cheapest("ow").slice(0, 10)), allCharters()) : null,
+    close.length ? section("Najbliżej limitu", "Najtańszy lot dla każdego kierunku, któremu najmniej brakuje do limitu. Najpierw loty w jedną stronę.", pagedRows(close)) : null,
+    cheapest("rt").length ? section("Najtańsze czartery w dwie strony z Polski", "Po jednym najtańszym locie na każdy kierunek.",
+      pagedRows(cheapest("rt").slice(0, 5)), allCharters()) : null,
   ];
 }
 function meter(label, price, cap) {
