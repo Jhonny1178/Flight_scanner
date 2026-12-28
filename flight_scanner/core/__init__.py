@@ -1,6 +1,6 @@
-"""Core business logic and network infrastructure for Flight Scanner."""
+"""Rdzeń skanera: model danych, HTTP, dopasowywanie okazji, stan."""
 
 from .fetcher import HTTPFetcher
-from .filter import FlightFilter
+from .models import DealPost, Offer, OfferKind, SourceResult, TripCombo, TripType
 
-__all__ = ["HTTPFetcher", "FlightFilter"]
+__all__ = ["HTTPFetcher", "DealPost", "Offer", "OfferKind", "SourceResult", "TripCombo", "TripType"]

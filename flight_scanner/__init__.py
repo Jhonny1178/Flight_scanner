@@ -1,3 +1,3 @@
-"""Charter flight scanning and notification package."""
+"""Skaner tanich lotów z wielu źródeł z powiadomieniami na Telegram."""
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"

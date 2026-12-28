@@ -1,12 +1,11 @@
-# Core HTTP requests
+# Zapytania HTTP
 requests>=2.31.0
 
-# Environment variable loading
+# Plik .env ze zmiennymi środowiskowymi
 python-dotenv>=1.0.1
 
-# Type checking stubs
-types-requests>=2.31.0
+# Watchlista (watchlist.yaml)
+PyYAML>=6.0
 
-# Testing
+# Testy
 pytest>=8.0.0
-pytest-mock>=3.12.0

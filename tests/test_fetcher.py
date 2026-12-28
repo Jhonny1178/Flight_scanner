@@ -1,107 +1,129 @@
-"""Unit tests for the resilient HTTPFetcher client."""
+"""Klient HTTP: obsługa błędów, JSON/tekst, dławienie zapytań."""
 
-import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
+
+import pytest
 import requests
-from flight_scanner.core.fetcher import HTTPFetcher, RAINBOW_ONE_WAY_PARAMS
+
+from flight_scanner.core import fetcher as fetcher_module
+from flight_scanner.core.fetcher import HTTPFetcher
 
 
-def test_fetch_json_success():
-    fetcher = HTTPFetcher(timeout=5, max_retries=1)
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = {"offers": [{"id": "1", "price": 200}]}
-
-    with patch.object(fetcher.session, "get", return_value=mock_resp):
-        result = fetcher.fetch_json("https://api.test/flights")
-        assert result == {"offers": [{"id": "1", "price": 200}]}
-
-
-def test_fetch_json_get_with_params_and_headers():
-    fetcher = HTTPFetcher(timeout=5, max_retries=1)
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = {"Destynacje": []}
-
-    params = {"oneWay": "true", "dataUrodzenia": "1996-10-26", "sortowanie": "cena"}
-    headers = {"x-source": "r.pl", "user-agent": "CustomUA"}
-
-    with patch.object(fetcher.session, "get", return_value=mock_resp) as mock_get:
-        result = fetcher.get_json("https://r.pl/api/czartery", params=params, headers=headers)
-        assert result == {"Destynacje": []}
-        mock_get.assert_called_once()
-        _, kwargs = mock_get.call_args
-        assert kwargs["params"] == params
-        assert kwargs["headers"]["x-source"] == "r.pl"
-        assert kwargs["headers"]["user-agent"] == "CustomUA"
+def _response(status=200, json_body=None, text="", encoding="utf-8", content=None):
+    response = MagicMock()
+    response.status_code = status
+    response.text = text
+    response.encoding = encoding
+    response.content = content if content is not None else text.encode("utf-8")
+    if isinstance(json_body, Exception):
+        response.json.side_effect = json_body
+    else:
+        response.json.return_value = json_body
+    return response
 
 
-def test_fetch_json_post_method():
-    fetcher = HTTPFetcher(timeout=5, max_retries=1)
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = {"offers": [{"flightId": "tui-1"}]}
-
-    payload = {"filters": {"maxPrice": 400}}
-
-    with patch.object(fetcher.session, "post", return_value=mock_resp) as mock_post:
-        result = fetcher.post_json("https://tui.pl/api", json_data=payload)
-        assert result == {"offers": [{"flightId": "tui-1"}]}
-        mock_post.assert_called_once()
-        _, kwargs = mock_post.call_args
-        assert kwargs["json"] == payload
+@pytest.fixture
+def fetcher():
+    instance = HTTPFetcher(timeout=5, max_retries=0)
+    instance.session = MagicMock()
+    return instance
 
 
-def test_fetch_json_send_cookies_disabled():
-    fetcher = HTTPFetcher(timeout=5, max_retries=1)
-    fetcher.session.cookies.set("session_id", "secret_cookie")
-
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = {"ok": True}
-
-    with patch.object(fetcher.session, "get", return_value=mock_resp):
-        result = fetcher.fetch_json("https://r.pl/api", method="GET", send_cookies=False)
-        assert result == {"ok": True}
-        # Verify cookies were cleared
-        assert len(fetcher.session.cookies) == 0
+def test_fetch_json_returns_dict(fetcher):
+    fetcher.session.get.return_value = _response(json_body={"a": 1})
+    assert fetcher.fetch_json("https://example.com/api", params={"q": "x"}) == {"a": 1}
+    kwargs = fetcher.session.get.call_args.kwargs
+    assert kwargs["params"] == {"q": "x"} and kwargs["timeout"] == 5
+    assert fetcher.request_count == 1
 
 
-def test_fetch_json_http_error():
-    fetcher = HTTPFetcher(timeout=5, max_retries=1)
-    mock_resp = MagicMock()
-    mock_resp.status_code = 500
-    mock_resp.text = "Internal Server Error"
-
-    with patch.object(fetcher.session, "get", return_value=mock_resp):
-        result = fetcher.fetch_json("https://api.test/flights")
-        assert result is None
+def test_fetch_json_wraps_list_root(fetcher):
+    fetcher.session.get.return_value = _response(json_body=[1, 2])
+    assert fetcher.fetch_json("https://example.com/api") == {"results": [1, 2]}
 
 
-def test_fetch_json_timeout():
-    fetcher = HTTPFetcher(timeout=2, max_retries=1)
-
-    with patch.object(
-        fetcher.session, "get", side_effect=requests.exceptions.Timeout("Read timeout")
-    ):
-        result = fetcher.fetch_json("https://api.test/flights")
-        assert result is None
+def test_fetch_json_post_sends_body(fetcher):
+    fetcher.session.post.return_value = _response(json_body={"ok": True})
+    assert fetcher.fetch_json("https://example.com/api", method="post", json_data={"x": 1}) == {"ok": True}
+    assert fetcher.session.post.call_args.kwargs["json"] == {"x": 1}
 
 
-def test_fetch_json_decode_error():
-    fetcher = HTTPFetcher(timeout=5, max_retries=1)
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.text = "<html>Invalid JSON</html>"
-    mock_resp.json.side_effect = json.JSONDecodeError("Expecting value", "doc", 0)
-
-    with patch.object(fetcher.session, "get", return_value=mock_resp):
-        result = fetcher.fetch_json("https://api.test/flights")
-        assert result is None
+@pytest.mark.parametrize("status", [400, 403, 404, 429, 500, 503])
+def test_http_errors_return_none(fetcher, status):
+    fetcher.session.get.return_value = _response(status=status, text="nope")
+    assert fetcher.fetch_json("https://example.com/api") is None
+    assert fetcher.fetch_text("https://example.com/page") is None
 
 
-def test_rainbow_one_way_parameters():
-    assert RAINBOW_ONE_WAY_PARAMS.get("oneWay") == "true"
-    assert "dataUrodzenia" in RAINBOW_ONE_WAY_PARAMS
-    assert "sortowanie" in RAINBOW_ONE_WAY_PARAMS
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.Timeout("za długo"),
+        requests.exceptions.ConnectionError("brak sieci"),
+        requests.exceptions.TooManyRedirects("pętla"),
+    ],
+)
+def test_network_errors_return_none(fetcher, error):
+    fetcher.session.get.side_effect = error
+    assert fetcher.fetch_json("https://example.com/api") is None
+    assert fetcher.fetch_text("https://example.com/page") is None
 
+
+def test_invalid_json_returns_none(fetcher):
+    fetcher.session.get.return_value = _response(json_body=ValueError("to nie json"), text="<html>")
+    assert fetcher.fetch_json("https://example.com/api") is None
+
+
+def test_fetch_text_returns_body(fetcher):
+    fetcher.session.get.return_value = _response(text="<rss>żółw</rss>")
+    assert fetcher.fetch_text("https://example.com/feed") == "<rss>żółw</rss>"
+
+
+def test_fetch_text_can_force_encoding(fetcher):
+    response = _response(text="zażółć")
+    fetcher.session.get.return_value = response
+    fetcher.fetch_text("https://example.com/feed", encoding="utf-8")
+    assert response.encoding == "utf-8"
+
+
+def test_per_call_timeout_overrides_default(fetcher):
+    fetcher.session.get.return_value = _response(json_body={})
+    fetcher.fetch_json("https://example.com/api", timeout=60)
+    assert fetcher.session.get.call_args.kwargs["timeout"] == 60
+
+
+def test_requests_to_same_host_are_spaced(monkeypatch):
+    clock = {"now": 100.0}
+    sleeps = []
+    monkeypatch.setattr(fetcher_module.time, "monotonic", lambda: clock["now"])
+
+    def fake_sleep(seconds):
+        sleeps.append(round(seconds, 2))
+        clock["now"] += seconds
+
+    monkeypatch.setattr(fetcher_module.time, "sleep", fake_sleep)
+    instance = HTTPFetcher(min_interval_per_host=2.0)
+    instance.session = MagicMock()
+    instance.session.get.return_value = _response(json_body={})
+
+    instance.fetch_json("https://a.example.com/1")
+    instance.fetch_json("https://b.example.com/1")      # inny host - bez czekania
+    assert sleeps == []
+    instance.fetch_json("https://a.example.com/2")      # ten sam host - pauza
+    assert sleeps == [2.0]
+
+
+def test_clone_keeps_settings_but_not_session():
+    original = HTTPFetcher(timeout=7, max_retries=1, min_interval_per_host=0.5)
+    copy = original.clone()
+    assert (copy.timeout, copy.max_retries, copy.min_interval_per_host) == (7, 1, 0.5)
+    assert copy.session is not original.session
+    assert copy.request_count == 0
+
+
+def test_context_manager_closes_session():
+    instance = HTTPFetcher()
+    instance.session = MagicMock()
+    with instance as same:
+        assert same is instance
+    instance.session.close.assert_called_once()

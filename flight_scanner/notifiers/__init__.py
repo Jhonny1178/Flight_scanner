@@ -1,5 +1,5 @@
-"""Notifiers package for broadcasting alert notifications."""
+"""Powiadomienia o znalezionych okazjach."""
 
-from .telegram_bot import TelegramNotifier
+from .telegram_bot import Destination, TelegramNotifier
 
-__all__ = ["TelegramNotifier"]
+__all__ = ["Destination", "TelegramNotifier"]

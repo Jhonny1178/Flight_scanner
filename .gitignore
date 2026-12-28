@@ -18,3 +18,9 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Pamięć skanera (wysłane alerty, historia cen)
+state/
+
+# Strona z wynikami (generowana przy każdym przebiegu, publikowana przez Actions)
+site/

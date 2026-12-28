@@ -1,46 +1,112 @@
-name: Automated Charter Flight Scanner
+name: Skaner tanich lotów
 
 on:
   schedule:
-    # Runs automatically every 3 hours (at minute 0 past every 3rd hour)
+    # co 3 godziny, o pełnej godzinie (czas UTC)
     - cron: '0 */3 * * *'
-  workflow_dispatch: # Allows manual trigger from GitHub UI
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Tylko podgląd w logach (nic nie wysyłaj na Telegram)'
+        type: boolean
+        default: false
+      sources:
+        description: 'Źródła po przecinku (puste = wszystkie włączone w watchlist.yaml)'
+        type: string
+        default: ''
+
+# dwa przebiegi naraz wysłałyby te same okazje podwójnie
+concurrency:
+  group: flight-scanner
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  scrape-and-alert:
-    name: Run Flight Scraper & Alert
+  scan:
+    name: Skanuj i powiadom
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
-      - name: Check out repository code
+      - name: Pobierz kod
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Python 3.13
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.13'
           cache: 'pip'
 
-      - name: Install dependencies
+      - name: Zainstaluj zależności
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          elif [ -f flight_scanner/requirements.txt ]; then
-            pip install -r flight_scanner/requirements.txt
-          fi
+          pip install -r requirements.txt
 
-      - name: Run flight scanner pipeline
+      # Pamięć skanera (co już wysłano, historia cen) żyje w cache'u Actions:
+      # odtwarzamy najnowszą wersję, a po przebiegu zapisujemy nową.
+      - name: Odtwórz pamięć skanera
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: scanner-state-${{ github.run_id }}
+          restore-keys: |
+            scanner-state-
+
+      - name: Uruchom skaner
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
-          PRICE_THRESHOLD: ${{ secrets.PRICE_THRESHOLD || '2500.0' }}
-          RAINBOW_API_ENDPOINT_URL: ${{ secrets.RAINBOW_API_ENDPOINT_URL || 'https://r.pl/api/czartery/wyszukiwanie/v4.1/wyszukaj' }}
-          TUI_API_ENDPOINT_URL: ${{ secrets.TUI_API_ENDPOINT_URL || 'https://www.tui.pl/api/flight/search' }}
-          REQUEST_TIMEOUT_SECONDS: '20'
-          MAX_RETRIES: '3'
+          TELEGRAM_CHAT_ID_ONE_WAY: ${{ secrets.TELEGRAM_CHAT_ID_ONE_WAY }}
+          TELEGRAM_CHAT_ID_ROUND_TRIP: ${{ secrets.TELEGRAM_CHAT_ID_ROUND_TRIP }}
+          TELEGRAM_CHAT_ID_POSTS: ${{ secrets.TELEGRAM_CHAT_ID_POSTS }}
+          TELEGRAM_THREAD_ID_ONE_WAY: ${{ secrets.TELEGRAM_THREAD_ID_ONE_WAY }}
+          TELEGRAM_THREAD_ID_ROUND_TRIP: ${{ secrets.TELEGRAM_THREAD_ID_ROUND_TRIP }}
+          TELEGRAM_THREAD_ID_POSTS: ${{ secrets.TELEGRAM_THREAD_ID_POSTS }}
           LOG_LEVEL: 'INFO'
+          DRY_RUN: ${{ inputs.dry_run }}
+          SOURCES: ${{ inputs.sources }}
+          SITE_DIR: site          # strona z wynikami - publikuje ją zadanie "publish" poniżej
         run: |
-          python flight_scanner/main.py
+          ARGS=()
+          if [ "$DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          if [ -n "$SOURCES" ]; then ARGS+=(--sources "$SOURCES"); fi
+          python -m flight_scanner "${ARGS[@]}"
+
+      - name: Zapisz pamięć skanera
+        if: always() && hashFiles('state/seen.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: scanner-state-${{ github.run_id }}
+
+      # Strona z wynikami: pakujemy katalog `site`, a osobne zadanie wystawia go
+      # na GitHub Pages. Nieudany skan nie nadpisuje poprzedniej wersji strony.
+      - name: Spakuj stronę z wynikami
+        id: site
+        if: success() && hashFiles('site/index.html') != ''
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    name: Opublikuj stronę
+    needs: scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Wymaga jednorazowego włączenia: Settings → Pages → Source: GitHub Actions.
+    # Dopóki Pages nie jest włączone, to zadanie się nie uda - skaner i Telegram działają dalej.
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Wystaw stronę na GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4

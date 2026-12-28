@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Skaner lotów</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Układ: podsumowanie skanu → pasek zakładek → filtry → wiersze jak na tablicy odlotów
+   (cena | trasa | termin | szczegóły | link). Żółty z lotniskowych tablic = to, co wybrane. */
+:root {
+  --bg: #f2f4f7;
+  --surface: #ffffff;
+  --ink: #121820;
+  --muted: #5a6573;
+  --line: #dce1e7;
+  --accent: #f2b90a;        /* żółć tablic lotniskowych: aktywna zakładka, perełki */
+  --on-accent: #1a1400;
+  --good: #14794a;          /* w limicie */
+  --good-bg: #e2f4ea;
+  --warn: #9a5b00;          /* blisko limitu, ostrzeżenia */
+  --warn-bg: #fdf0d5;
+  --display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1116; --surface: #161c24; --ink: #e9edf2; --muted: #96a2b0; --line: #28313c;
+    --accent: #f7c948; --on-accent: #1a1400;
+    --good: #5fd39a; --good-bg: #12301f; --warn: #f1b55a; --warn-bg: #33260d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1116; --surface: #161c24; --ink: #e9edf2; --muted: #96a2b0; --line: #28313c;
+  --accent: #f7c948; --on-accent: #1a1400;
+  --good: #5fd39a; --good-bg: #12301f; --warn: #f1b55a; --warn-bg: #33260d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--body); }
+a { color: inherit; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+
+header.top { padding: 22px 0 14px; display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: baseline; justify-content: space-between; }
+h1 { font: 700 34px/1 var(--display); letter-spacing: .02em; text-transform: uppercase; margin: 0; }
+.scan { color: var(--muted); font-size: 14px; }
+.summary { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-bottom: 14px; color: var(--muted); font-size: 14px; }
+.summary b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stale { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 12px; margin-bottom: 14px; font-size: 14px; }
+
+nav.tabs { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+nav.tabs .wrap { display: flex; gap: 4px; overflow-x: auto; padding-top: 8px; padding-bottom: 8px; }
+.tab { flex: none; border: 0; background: transparent; padding: 7px 12px; border-radius: 6px; cursor: pointer; font: 600 17px/1.1 var(--display); letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+.tab:hover { color: var(--ink); }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.tab .n { font-weight: 500; opacity: .75; margin-left: 5px; font-variant-numeric: tabular-nums; }
+
+main { padding: 18px 0 40px; display: flex; flex-direction: column; gap: 22px; }
+h2 { font: 600 22px/1.1 var(--display); letter-spacing: .03em; text-transform: uppercase; margin: 0; text-wrap: balance; }
+.lead { color: var(--muted); margin: 4px 0 0; max-width: 68ch; font-size: 14px; }
+section { display: flex; flex-direction: column; gap: 10px; }
+
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.filters label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.filters select, .filters input { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; min-width: 0; width: 100%; font-size: 14px; }
+.count { color: var(--muted); font-size: 14px; }
+
+.rows { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.row { display: grid; grid-template-columns: 138px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 4px 16px; align-items: start; padding: 12px 14px; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row.deal { box-shadow: inset 4px 0 0 var(--good); }
+.row.gem { box-shadow: inset 4px 0 0 var(--accent); }
+.price { font: 600 27px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sub { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.codes { font: 600 21px/1.05 var(--display); letter-spacing: .04em; }
+.codes .arr { color: var(--muted); padding: 0 4px; font-weight: 500; }
+.when { font-weight: 500; font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.chip { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.good { background: var(--good-bg); color: var(--good); border-color: transparent; font-weight: 600; }
+.chip.gem { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+.chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.go { align-self: center; white-space: nowrap; text-decoration: none; border: 1px solid var(--ink); border-radius: 6px; padding: 6px 11px; font-weight: 500; font-size: 14px; }
+.go:hover { background: var(--ink); color: var(--surface); }
+.more { align-self: center; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 8px 16px; cursor: pointer; }
+.more:hover { border-color: var(--ink); }
+.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; padding: 18px; color: var(--muted); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+button.card { cursor: pointer; }
+button.card:hover { border-color: var(--ink); }
+.card h3 { font: 600 21px/1.1 var(--display); letter-spacing: .03em; text-transform: uppercase; margin: 0; }
+.meter { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; align-items: baseline; font-size: 13px; }
+.meter .lbl { font-weight: 500; }
+.meter .val { font: 600 20px/1 var(--display); font-variant-numeric: tabular-nums; }
+.meter .sub { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
+.bar { grid-column: 1 / -1; margin-top: 3px; position: relative; height: 6px; border-radius: 3px; background: var(--line); }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--muted); }
+.bar.ok i { background: var(--good); }
+.bar::after { content: ""; position: absolute; left: 62.5%; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+
+.combo { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.combo.deal { box-shadow: inset 4px 0 0 var(--good); }
+.combo-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 12px 14px; }
+.combo-head .name { font: 600 19px/1.1 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.leg { display: grid; grid-template-columns: 84px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 4px 14px; padding: 10px 14px; border-top: 1px solid var(--line); align-items: start; }
+.leg .tag { font: 600 15px/1.3 var(--display); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.note { padding: 9px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+
+.posts { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.post { padding: 11px 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; }
+.post:first-child { border-top: 0; }
+.post a { font-weight: 500; overflow-wrap: anywhere; }
+
+table.src { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 520px; }
+table.src td, table.src th { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+table.src th { color: var(--muted); }
+table.src td.num { font-variant-numeric: tabular-nums; }
+footer { color: var(--muted); font-size: 13px; padding: 0 0 40px; display: flex; flex-direction: column; gap: 12px; }
+
+@media (max-width: 760px) {
+  /* telefon: cena z plakietkami w jednym rzędzie, reszta pod spodem */
+  .row, .leg { grid-template-columns: minmax(0, 1fr); }
+  .row > :first-child, .leg > :first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .row > :first-child .chips { margin-top: 0; }
+  .row > .go, .leg > .go { justify-self: start; margin-top: 4px; }
+  .price { font-size: 25px; }
+}
+@media (prefers-reduced-motion: no-preference) { .tab, .go, .card, .more { transition: background-color .12s, border-color .12s, color .12s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Skaner lotów</h1>
+    <div class="scan" id="scan"></div>
+  </header>
+  <div class="summary" id="summary"></div>
+  <div id="stale"></div>
+</div>
+<nav class="tabs" aria-label="Widoki"><div class="wrap" id="tabs" role="tablist"></div></nav>
+<div class="wrap"><main id="view"></main></div>
+<div class="wrap"><footer id="footer"></footer></div>
+
+<script id="scan-data" type="application/json">__SCAN_DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("scan-data").textContent);
+const OFFERS = DATA.offers || [], COMBOS = DATA.combos || [], POSTS = DATA.posts || [];
+const WATCHES = DATA.watches || [];
+const GEM = 30, PAGE = 50, TYPICAL_DROP = 15;
+const WD = ["niedz", "pon", "wt", "śr", "czw", "pt", "sob"];
+const MON = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+
+/* ---------- pomocnicze ---------- */
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false || kid === "") continue;
+    node.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+const money = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + "\u00a0zł";
+const safeUrl = u => (typeof u === "string" && /^https?:\/\//i.test(u)) ? u : null;
+function day(iso, withYear) {
+  if (!iso) return "termin nieznany";
+  const d = new Date(iso + "T12:00:00");
+  return WD[d.getDay()] + " " + d.getDate() + " " + MON[d.getMonth()] + (withYear ? " " + d.getFullYear() : "");
+}
+const nights = o => (o.dep && o.ret) ? Math.round((new Date(o.ret) - new Date(o.dep)) / 864e5) : null;
+function plural(n, one, few, many) {
+  if (n === 1) return one;
+  const u = n % 10, t = n % 100;
+  return (u >= 2 && u <= 4 && !(t >= 12 && t <= 14)) ? few : many;
+}
+const stopsText = st => st == null ? "" : st === 0 ? "bez przesiadek" : st + " " + plural(st, "przesiadka", "przesiadki", "przesiadek");
+const belowCap = o => (o.cap && o.p < o.cap) ? Math.round((1 - o.p / o.cap) * 100) : 0;
+const belowTyp = o => (o.typ && o.p < o.typ) ? Math.round((1 - o.p / o.typ) * 100) : 0;
+const isRadar = name => !!name && name.startsWith(DATA.radar_prefix);
+const SRC = Object.fromEntries((DATA.sources || []).map(s => [s.name, s.label]));
+
+/* ---------- wiersz lotu ---------- */
+function offerChips(o) {
+  const chips = [], pct = belowCap(o);
+  if (o.deal) chips.push(h("span", {class: "chip " + (pct >= GEM ? "gem" : "good")}, pct >= 1 ? pct + "% pod limitem" : "w limicie"));
+  else if (o.ecap) chips.push(h("span", {class: "chip"}, money(o.p - o.ecap) + " nad limitem"));
+  const t = belowTyp(o);
+  if (t >= TYPICAL_DROP) chips.push(h("span", {class: "chip warn", title: "Typowa cena na to lotnisko: " + money(o.typ)}, t + "% poniżej typowej"));
+  return chips;
+}
+function routeCell(o) {
+  return h("div", {},
+    h("div", {class: "codes"}, o.o || "?", h("span", {class: "arr"}, "→"), o.d || "?"),
+    h("div", {class: "sub"}, (o.on || o.o || "?") + " → " + (o.dn || o.d || "?") + (o.dc ? ", " + o.dc : "")),
+    h("div", {class: "chips"},
+      o.f && h("span", {class: "chip"}, "wylot z zagranicy"),
+      o.kind === "charter" && h("span", {class: "chip"}, "czarter")));
+}
+function whenCell(o) {
+  const n = nights(o);
+  return h("div", {class: "c-when"},
+    h("div", {class: "when"}, day(o.dep) + (o.tm ? ", " + o.tm : "")),
+    h("div", {class: "sub"}, o.t === "ow" ? "w jedną stronę" : (n != null ? "powrót " + day(o.ret) + " · " + n + " " + plural(n, "noc", "noce", "nocy") : "w dwie strony")));
+}
+function infoCell(o) {
+  const flight = [o.h ? o.h + " h" : "", stopsText(o.st)].filter(Boolean).join(" · ");
+  return h("div", {class: "c-info"},
+    flight && h("div", {}, flight),
+    o.route && h("div", {class: "sub"}, o.route),
+    h("div", {class: "sub"}, [o.car, SRC[o.src] || o.src].filter(Boolean).join(" · ")));
+}
+function goLink(o, label) {
+  const url = safeUrl(o.url);
+  return url ? h("a", {class: "go", href: url, target: "_blank", rel: "noopener noreferrer"}, label || "Zobacz ofertę") : h("span", {});
+}
+function offerRow(o) {
+  const cls = "row" + (o.deal ? (belowCap(o) >= GEM ? " gem" : " deal") : "");
+  return h("div", {class: cls},
+    h("div", {}, h("div", {class: "price"}, money(o.p)), o.cur && h("div", {class: "sub"}, o.cur), h("div", {class: "chips"}, offerChips(o))),
+    routeCell(o), whenCell(o), infoCell(o), goLink(o));
+}
+function pagedRows(list, emptyText) {
+  if (!list.length) return h("div", {class: "empty"}, emptyText);
+  const box = h("div", {class: "rows"}), holder = h("div", {style: "display:flex;flex-direction:column;gap:10px"}, box);
+  let shown = 0;
+  const button = h("button", {class: "more", type: "button", onclick: add});
+  function add() {
+    list.slice(shown, shown + PAGE).forEach(o => box.append(offerRow(o)));
+    shown = Math.min(list.length, shown + PAGE);
+    if (shown < list.length) { button.textContent = "Pokaż kolejne (zostało " + (list.length - shown) + ")"; holder.append(button); }
+    else button.remove();
+  }
+  add();
+  return holder;
+}
+
+/* ---------- filtry ---------- */
+const F = {type: "", from: "", to: "", max: "", stops: "", q: "", sort: "price"};
+function passes(o) {
+  if (F.type && o.t !== F.type) return false;
+  if (F.from === "pl" ? o.f : (F.from && o.o !== F.from)) return false;
+  if (F.to === "mine") { if (!o.w || isRadar(o.w)) return false; }
+  else if (F.to.startsWith("w:")) { if (o.w !== F.to.slice(2)) return false; }
+  else if (F.to.startsWith("r:")) { if (o.r !== F.to.slice(2)) return false; }
+  if (F.max && o.p > Number(F.max)) return false;
+  if (F.stops !== "" && (o.st == null || o.st > Number(F.stops))) return false;
+  if (F.q) {
+    const hay = [o.o, o.on, o.d, o.dn, o.dc, o.car, o.route, o.w].filter(Boolean).join(" ").toLowerCase();
+    if (!F.q.toLowerCase().split(/\s+/).every(word => hay.includes(word))) return false;
+  }
+  return true;
+}
+const SORTS = {
+  price: (a, b) => a.p - b.p,
+  cap: (a, b) => ratio(a) - ratio(b) || a.p - b.p,
+  typ: (a, b) => belowTyp(b) - belowTyp(a) || a.p - b.p,
+  date: (a, b) => (a.dep || "9").localeCompare(b.dep || "9") || a.p - b.p,
+};
+function ratio(o) { return o.ecap ? o.p / o.ecap : 99; }
+function select(id, label, options) {
+  const node = h("select", {id: "f-" + id, onchange: e => { F[id] = e.target.value; render(); }},
+    options.map(opt => opt.group
+      ? h("optgroup", {label: opt.group}, opt.items.map(([v, t]) => h("option", {value: v, selected: F[id] === v}, t)))
+      : h("option", {value: opt[0], selected: F[id] === opt[0]}, opt[1])));
+  return h("label", {for: "f-" + id}, label, node);
+}
+function input(id, label, type, placeholder) {
+  return h("label", {for: "f-" + id}, label, h("input", {id: "f-" + id, type, placeholder, value: F[id], inputmode: type === "number" ? "numeric" : null,
+    onchange: e => { F[id] = e.target.value.trim(); render(); }}));
+}
+function filterBar() {
+  const origins = [...new Map(OFFERS.filter(o => o.o).map(o => [o.o, o.on])).entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const regions = [...new Set(OFFERS.map(o => o.r).filter(Boolean))];
+  const mine = WATCHES.filter(w => w.kind === "watch").map(w => ["w:" + w.name, w.name]);
+  const radar = [...new Set(OFFERS.map(o => o.w).filter(isRadar))].map(name => ["w:" + name, name]);
+  return h("div", {class: "filters"},
+    select("type", "Rodzaj lotu", [["", "W jedną i w dwie strony"], ["ow", "W jedną stronę"], ["rt", "W dwie strony"]]),
+    select("from", "Skąd", [["", "Skądkolwiek"], ["pl", "Tylko z Polski"], {group: "Lotnisko", items: origins.map(([c, n]) => [c, c + (n ? " – " + n : "")])}]),
+    select("to", "Dokąd", [["", "Wszędzie"], ["mine", "Wszystkie moje kierunki"], {group: "Moje kierunki", items: mine},
+      {group: "Radar", items: radar}, {group: "Region", items: regions.map(r => ["r:" + r, DATA.regions[r] || r])}]),
+    input("max", "Cena do (zł)", "number", "np. 1000"),
+    select("stops", "Przesiadki", [["", "Dowolnie"], ["0", "Bez przesiadek"], ["1", "Najwyżej 1"], ["2", "Najwyżej 2"]]),
+    input("q", "Szukaj", "search", "miasto, kraj, linia"),
+    select("sort", "Kolejność", [["price", "Od najtańszych"], ["cap", "Najbliżej mojego limitu"], ["typ", "Najwięcej poniżej typowej"], ["date", "Najbliższy wylot"]]));
+}
+
+/* ---------- widoki ---------- */
+const deals = OFFERS.filter(o => o.deal).sort((a, b) => belowCap(b) - belowCap(a) || a.p - b.p);
+const comboDeals = COMBOS.filter(c => c.p <= c.cap);
+const typical = OFFERS.filter(o => belowTyp(o) >= TYPICAL_DROP);
+const charters = OFFERS.filter(o => o.kind === "charter" && !o.back);   // bez odcinków powrotnych
+const chartersHome = charters.filter(o => !o.f);
+function cheapestPerRoute(list) {
+  const best = new Map();
+  for (const o of list) {
+    const key = o.t + "|" + o.d, cur = best.get(key);
+    if (!cur || o.p < cur.p) best.set(key, o);
+  }
+  return [...best.values()].sort((a, b) => a.p - b.p);
+}
+
+function section(title, lead, ...body) {
+  return h("section", {}, h("div", {}, h("h2", {}, title), lead && h("p", {class: "lead"}, lead)), body);
+}
+function viewGems() {
+  const nearest = new Map();
+  for (const o of OFFERS) {
+    if (o.deal || !o.ecap || !o.w) continue;
+    const key = o.w + "|" + o.t, cur = nearest.get(key);
+    if (!cur || ratio(o) < ratio(cur)) nearest.set(key, o);
+  }
+  const close = [...nearest.values()].sort((a, b) => ratio(a) - ratio(b)).slice(0, 12);
+  return [
+    section("W Twoich limitach", "Loty, które mieszczą się w limitach z watchlisty. Te same trafiają na Telegram.",
+      deals.length ? pagedRows(deals) : h("div", {class: "empty"}, "W tym skanie żaden lot nie zmieścił się w Twoich limitach. Limity są ustawione ostro, więc perełki trafiają się rzadko.")),
+    comboDeals.length ? section("Sklejki w limicie", "Lot tam i osobny lot z powrotem, razem poniżej limitu w dwie strony.", comboDeals.map(comboCard)) : null,
+    chartersHome.length ? section("Najtańsze czartery z Polski", "Po jednym najtańszym locie na każdy kierunek, od najtańszych. Komplet jest w zakładce Czartery.",
+      pagedRows(cheapestPerRoute(chartersHome).slice(0, 10)),
+      h("button", {class: "more", type: "button", onclick: () => go("czartery")}, "Wszystkie czartery (" + charters.length + ")")) : null,
+    close.length ? section("Najbliżej limitu", "Najtańszy lot dla każdego kierunku, któremu najmniej brakuje do limitu.", pagedRows(close)) : null,
+  ];
+}
+function meter(label, price, cap) {
+  if (!cap) return null;
+  if (price == null) return h("div", {class: "meter"}, h("span", {class: "lbl"}, label), h("span", {class: "sub", style: "grid-column:auto"}, "nic nie znaleziono"), h("span", {class: "sub"}, "limit " + money(cap)));
+  const ok = price <= cap, width = Math.min(100, price / cap * 62.5);
+  return h("div", {class: "meter"},
+    h("span", {class: "lbl"}, label),
+    h("span", {class: "val"}, money(price)),
+    h("span", {class: "sub"}, "limit " + money(cap) + " · " + (ok ? money(cap - price) + " pod limitem" : money(price - cap) + " nad limitem")),
+    h("div", {class: "bar" + (ok ? " ok" : "")}, h("i", {style: "width:" + width.toFixed(1) + "%"})));
+}
+function viewWatches() {
+  const best = (name, type) => OFFERS.reduce((min, o) => (o.w === name && o.t === type && (min == null || o.p < min)) ? o.p : min, null);
+  const bestCombo = name => COMBOS.reduce((min, c) => (c.w === name && (min == null || c.p < min)) ? c.p : min, null);
+  const card = w => {
+    const body = [h("h3", {}, w.name),
+      h("div", {class: "sub"}, w.kind === "trip" ? "przylot: " + w.arrive.join(", ") + " · powrót: " + w.depart.join(", ")
+        : w.kind === "radar" ? (w.charter_only ? "tylko czartery" : "każdy rodzaj lotu") : (w.airports || []).join(" · ")),
+      w.kind !== "trip" && meter("W jedną stronę", best(w.name, "ow"), w.ow),
+      w.kind !== "trip" && meter("W dwie strony", best(w.name, "rt"), w.rt),
+      w.kind !== "radar" && meter("Sklejka", bestCombo(w.name), w.rt)];
+    if (w.kind === "trip") return h("div", {class: "card"}, body);
+    return h("button", {class: "card", type: "button", title: "Pokaż loty: " + w.name, onclick: () => { F.to = "w:" + w.name; go("loty"); }}, body);
+  };
+  const of = kind => WATCHES.filter(w => w.kind === kind);
+  return [
+    section("Moje kierunki", "Najtańszy znaleziony lot na tle Twojego limitu. Kreska na pasku to limit. Kliknij kartę, żeby zobaczyć wszystkie loty w tym kierunku.", h("div", {class: "cards"}, of("watch").map(card))),
+    of("trip").length ? section("Trasy z powrotem z innego miasta", "Dwa osobne loty: przylot w jedno miejsce, powrót z drugiego.", h("div", {class: "cards"}, of("trip").map(card))) : null,
+    of("radar").length ? section("Radar: czartery i dalekie okazje", "Kierunki spoza listy, łapane tylko wtedy, gdy są wyjątkowo tanie. Na bliskie kierunki liczą się wyłącznie czartery.", h("div", {class: "cards"}, of("radar").map(card))) : null,
+  ];
+}
+function viewList(base, title, lead) {
+  const list = base.filter(passes).sort(SORTS[F.sort] || SORTS.price);
+  return [section(title, lead, filterBar(), h("div", {class: "count"}, list.length + " z " + base.length + " lotów"),
+    pagedRows(list, "Żaden lot nie pasuje do tych filtrów. Poluzuj cenę albo zmień kierunek."))];
+}
+function viewCharters() {
+  const sorter = SORTS[F.sort] || SORTS.price;
+  const home = chartersHome.filter(passes).sort(sorter), abroad = charters.filter(o => o.f).filter(passes).sort(sorter);
+  return [
+    section("Czartery z Polski", "Wolne miejsca w samolotach biur podróży: Rainbow, Itaka, TUI. Najtaniej bywa tuż przed wylotem.",
+      filterBar(), h("div", {class: "count"}, home.length + " z " + chartersHome.length + " lotów"),
+      pagedRows(home, "Żaden czarter z Polski nie pasuje do tych filtrów.")),
+    abroad.length ? section("Czartery z zagranicy", "TUI fly i Corendon z Niemiec, Holandii i Belgii. Dolicz dojazd na lotnisko.", pagedRows(abroad)) : null,
+  ];
+}
+function legRow(tag, o) {
+  return h("div", {class: "leg"}, h("div", {}, h("div", {class: "tag"}, tag), h("div", {class: "when"}, money(o.p))), routeCell(o), whenCell(o), infoCell(o), goLink(o, "Zobacz lot"));
+}
+function comboCard(c) {
+  const ok = c.p <= c.cap;
+  return h("div", {class: "combo" + (ok ? " deal" : "")},
+    h("div", {class: "combo-head"}, h("span", {class: "name"}, c.w), h("span", {class: "price"}, money(c.p)),
+      h("span", {class: "chip " + (ok ? "good" : "")}, ok ? money(c.cap - c.p) + " pod limitem " + money(c.cap) : money(c.p - c.cap) + " nad limitem " + money(c.cap)),
+      c.nights != null && h("span", {class: "sub"}, c.nights + " " + plural(c.nights, "noc", "noce", "nocy") + " na miejscu")),
+    legRow("Tam", c.out), legRow("Powrót", c.back),
+    c.open && h("div", {class: "note"}, "Przylot: " + (c.out.dn || c.out.d) + ", powrót: " + (c.back.on || c.back.o) + ". Przejazd między miastami organizujesz sam."));
+}
+function viewCombos() {
+  const rest = COMBOS.filter(c => c.p > c.cap);
+  return [
+    section("Sklejki w limicie", "Podróż z dwóch osobnych biletów w jedną stronę. Powrót może być z innego miasta niż przylot.",
+      comboDeals.length ? comboDeals.map(comboCard) : h("div", {class: "empty"}, "Żadna sklejka nie zmieściła się teraz w limicie.")),
+    rest.length ? section("Najtańsze sklejki ponad limitem", "Po jednej najtańszej dla każdego kierunku, żeby było widać, ile brakuje.", rest.map(comboCard)) : null,
+  ];
+}
+function viewPosts() {
+  if (!POSTS.length) return [section("Okazje z blogów", null, h("div", {class: "empty"}, "Brak świeżych wpisów pasujących do Twoich kierunków."))];
+  return [section("Okazje z blogów", "Świeże wpisy z serwisów z okazjami, które dotyczą Twoich kierunków i mieszczą się w limitach.",
+    h("div", {class: "posts"}, POSTS.map(p => h("div", {class: "post"},
+      safeUrl(p.url) ? h("a", {href: p.url, target: "_blank", rel: "noopener noreferrer"}, p.title) : h("span", {}, p.title),
+      h("div", {class: "sub"}, [p.w, p.src, p.pl ? "wylot z Polski" : ""].filter(Boolean).join(" · "))))))];
+}
+
+const TABS = [
+  ["perelki", "Perełki", () => deals.length + comboDeals.length, viewGems],
+  ["czartery", "Czartery", () => charters.length, viewCharters],
+  ["kierunki", "Moje kierunki", () => WATCHES.filter(w => w.kind !== "radar").length, viewWatches],
+  ["sklejki", "Sklejki", () => COMBOS.length, viewCombos],
+  ["blogi", "Blogi", () => POSTS.length, viewPosts],
+  ["typowa", "Poniżej typowej ceny", () => typical.length, () => viewList(typical, "Poniżej typowej ceny",
+    "Loty co najmniej " + TYPICAL_DROP + "% tańsze od typowej ceny na dane lotnisko. Typowa cena to mediana wszystkich lotów znalezionych tam w ostatnich tygodniach.")],
+  ["loty", "Wszystkie loty", () => OFFERS.length, () => viewList(OFFERS, "Wszystkie loty", "Wszystko, co znalazł ostatni skan, także zwykłe loty powyżej limitów i poza Twoją listą kierunków.")],
+];
+let current = "perelki";
+function go(tab) { current = tab; history.replaceState(null, "", "#" + tab); F.sort = tab === "typowa" ? "typ" : (F.sort === "typ" ? "price" : F.sort); render(); window.scrollTo(0, 0); }
+function render() {
+  const tabs = document.getElementById("tabs");
+  tabs.replaceChildren(...TABS.map(([id, label, count]) =>
+    h("button", {class: "tab", type: "button", role: "tab", "aria-selected": String(id === current), onclick: () => go(id)}, label, h("span", {class: "n"}, count()))));
+  const tab = TABS.find(t => t[0] === current) || TABS[0];
+  document.getElementById("view").replaceChildren(...tab[3]().filter(Boolean));
+}
+
+/* ---------- nagłówek i stopka ---------- */
+(function chrome() {
+  const made = new Date(DATA.generated_at), hours = (Date.now() - made) / 36e5;
+  const ago = hours < 1 ? "przed chwilą" : hours < 48 ? Math.round(hours) + " h temu" : Math.round(hours / 24) + " dni temu";
+  const clock = String(made.getHours()).padStart(2, "0") + ":" + String(made.getMinutes()).padStart(2, "0");
+  document.getElementById("scan").textContent = "Ostatni skan: " + WD[made.getDay()] + " " + made.getDate() + " " + MON[made.getMonth()] + ", " + clock + " · " + ago;
+  const working = (DATA.sources || []).filter(s => s.status === "ok" || s.status === "częściowo").length;
+  const used = (DATA.sources || []).filter(s => s.status !== "pominięte").length;
+  document.getElementById("summary").replaceChildren(
+    h("span", {}, h("b", {}, deals.length), " " + plural(deals.length, "perełka", "perełki", "perełek") + " w Twoich limitach"),
+    h("span", {}, h("b", {}, chartersHome.length), " " + plural(chartersHome.length, "czarter", "czartery", "czarterów") + " z Polski"),
+    h("span", {}, h("b", {}, OFFERS.length), " " + plural(OFFERS.length, "lot", "loty", "lotów") + " łącznie"),
+    h("span", {}, h("b", {}, comboDeals.length), " " + plural(comboDeals.length, "sklejka", "sklejki", "sklejek") + " w limicie"),
+    h("span", {}, "wyloty do ", h("b", {}, DATA.days_to), " dni naprzód"),
+    h("span", {}, "działa ", h("b", {}, working + " z " + used), " źródeł"));
+  if (hours > 8) document.getElementById("stale").replaceChildren(h("div", {class: "stale"}, "Te dane mają ponad 8 godzin. Skaner powinien odświeżać je co 3 godziny, więc mógł się zatrzymać."));
+  document.getElementById("footer").replaceChildren(
+    h("table", {class: "src"}, h("thead", {}, h("tr", {}, h("th", {}, "Źródło"), h("th", {}, "Loty"), h("th", {}, "Wpisy"), h("th", {}, "Stan"))),
+      h("tbody", {}, (DATA.sources || []).map(s => h("tr", {}, h("td", {}, s.label), h("td", {class: "num"}, s.offers), h("td", {class: "num"}, s.posts), h("td", {}, s.status))))),
+    h("div", {}, "Ceny za jedną osobę, przeliczone na złote, z chwili skanowania. Przed zakupem sprawdź cenę i bagaż u sprzedawcy. Wyloty spoza Polski liczą się jako okazja dopiero " + money(DATA.nearby_discount) + " poniżej limitu."));
+})();
+const start = location.hash.slice(1);
+if (TABS.some(t => t[0] === start)) current = start;
+if (current === "typowa") F.sort = "typ";
+render();
+</script>
+</body>
+</html>

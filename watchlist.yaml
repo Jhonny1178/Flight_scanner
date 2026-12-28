@@ -1,0 +1,164 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  WATCHLISTA – tu ustawiasz, czego skaner ma szukać.
+#  Zmieniasz ten plik, zapisujesz i tyle – kodu nie trzeba ruszać.
+#  Ceny zawsze w PLN za 1 osobę. Kody lotnisk to 3-literowe kody IATA.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Skąd chcesz latać.
+origins: [WAW, WMI, KRK, KTW, GDN, WRO, POZ]
+
+# Lotniska "po sąsiedzku" – dojedziesz FlixBusem/pociągiem albo tanim lotem.
+# Polska ma pierwszeństwo: oferta stamtąd przejdzie tylko, jeśli jest
+# o `search.nearby_discount_pln` tańsza niż Twój limit.
+nearby_origins: [BER, PRG, VIE, BUD]
+use_nearby_origins: true
+
+# ── TWOJE KIERUNKI ───────────────────────────────────────────────────────────
+# name            – jak ma się nazywać w powiadomieniu
+# airports        – lotniska docelowe (można kody miast: TYO, NYC, LON...)
+# one_way_max     – maks. cena w JEDNĄ stronę (usuń linię = nie szukaj w jedną)
+# round_trip_max  – maks. cena w DWIE strony (usuń linię = nie szukaj w dwie)
+# keywords        – (opcjonalnie) dodatkowe słowa do łapania wpisów na blogach
+destinations:
+  # ── Azja: Twój limit to 1000 zł w jedną stronę / 2000 zł w dwie ──
+  - name: Nepal
+    airports: [KTM]
+    one_way_max: 1000
+    round_trip_max: 2000
+
+  - name: Indie – Delhi
+    airports: [DEL]
+    one_way_max: 1000
+    round_trip_max: 2000
+
+  - name: Laos
+    airports: [VTE, LPQ]
+    one_way_max: 1000
+    round_trip_max: 2000
+
+  - name: Tajlandia
+    airports: [BKK, HKT]
+    one_way_max: 1000
+    round_trip_max: 2000
+
+  # kraje dookoła Tajlandii: Wietnam, Kambodża, Malezja, Singapur, Mjanma
+  - name: Okolice Tajlandii
+    airports: [HAN, SGN, DAD, PNH, SAI, KUL, PEN, SIN, RGN]
+    one_way_max: 1000
+    round_trip_max: 2000
+
+  # różne miasta w Chinach - w obie strony (tam, z powrotem i sklejki)
+  - name: Chiny
+    airports: [PEK, PKX, PVG, CAN, SZX, CTU, TFU, CKG, XIY, KMG, HGH]
+    one_way_max: 1000
+    round_trip_max: 2000
+
+  # reszta Azji jednym workiem - cokolwiek taniego
+  - name: Azja – inne
+    airports: [DPS, CMB, BOM, GOI, MNL, HKG]
+    one_way_max: 1000
+    round_trip_max: 2000
+
+  # ── Ameryka Łacińska: limity ustawione na oko - zmień, jeśli masz inne ──
+  - name: Meksyk
+    airports: [MEX, CUN]
+    one_way_max: 1300
+    round_trip_max: 2500
+
+  - name: Kolumbia
+    airports: [BOG, MDE, CTG]
+    one_way_max: 1300
+    round_trip_max: 2500
+
+  - name: Ameryka Płd. – inne
+    airports: [LIM, GRU, GIG, EZE, SCL, UIO, PTY]
+    one_way_max: 1300
+    round_trip_max: 2500
+
+# ── TRASY: PRZYLOT W JEDNO MIEJSCE, POWRÓT Z INNEGO ─────────────────────────
+# Skaner składa je z dwóch osobnych lotów w jedną stronę. Drogę między miastami
+# organizujesz sam. Lotniska muszą być też na liście kierunków powyżej.
+# arrive     – gdzie chcesz przylecieć
+# depart     – skąd chcesz wracać
+# max_total  – maks. cena obu lotów razem
+# nights     – (opcjonalnie) ile nocy między lotami, np. [10, 30]
+trips:
+  - name: Delhi → Katmandu
+    arrive: [DEL]
+    depart: [KTM]
+    max_total: 2000
+
+# ── JAK SZUKAĆ ───────────────────────────────────────────────────────────────
+search:
+  one_way: true               # szukaj lotów w jedną stronę
+  round_trip: true            # szukaj lotów w dwie strony
+  days_from: 3                # najwcześniej za ile dni wylot
+  days_to: 45                 # najpóźniej za ile dni wylot (najbliższy miesiąc z hakiem)
+  window_days: 22             # zapytania do wyszukiwarek dzielone na takie kawałki
+  round_trip_nights: [7, 28]  # ile nocy na miejscu przy locie w dwie strony
+  max_stops: 3                # ile przesiadek tolerujesz (łączone = taniej)
+  max_duration_hours: 48      # maks. czas podróży w jedną stronę
+  nearby_discount_pln: 150    # o ile taniej musi być z lotniska "po sąsiedzku"
+  # Składanie podróży: lot tam + osobny lot powrotny, także z innego miasta
+  # (np. tam do Delhi, powrót z Bangkoku). Razem muszą zmieścić się w round_trip_max.
+  combine_one_ways: true
+
+# ── RADAR: CZARTERY I DALEKIE OKAZJE ─────────────────────────────────────────
+# Łapie tanie loty na kierunki, których NIE MA na liście powyżej.
+#  • dalekie regiony (ASIA, MIDDLE_EAST, AFRICA, CARIBBEAN, LATIN_AMERICA,
+#    NORTH_AMERICA, OCEANIA): każdy rodzaj lotu, czartery też,
+#  • bliskie regiony (NEAR = Egipt, Turcja, Tunezja, Maroko, Kanary; EUROPE):
+#    WYŁĄCZNIE czartery - zwykłe loty tam znajdziesz sam.
+# Wpisz `region: off`, żeby wyłączyć dany region.
+charter_radar:
+  enabled: true
+  all_charters: true          # zbieraj czartery także na bliskie kierunki (widać je na stronie)
+  max_days_ahead: 45          # tylko wyloty w ciągu najbliższych N dni
+  one_way_caps:
+    ASIA: 1000
+    LATIN_AMERICA: 1300
+    CARIBBEAN: 1300
+    AFRICA: 600               # Afryka mniej Cię ciekawi - tylko gdy jest śmiesznie tanio
+    MIDDLE_EAST: 500          # Bliski Wschód tylko, gdy trafi się coś naprawdę taniego
+    NORTH_AMERICA: 1000
+    OCEANIA: off
+    NEAR: 200                 # czarter do Egiptu / Turcji / na Kanary za grosze
+    EUROPE: 150               # czarter do Grecji, Hiszpanii itd. za grosze
+  round_trip_caps:
+    ASIA: 2000
+    LATIN_AMERICA: 2500
+    CARIBBEAN: 2500
+    AFRICA: 1300
+    MIDDLE_EAST: 1000
+    NORTH_AMERICA: 1900
+    OCEANIA: off
+    NEAR: 500
+    EUROPE: 400
+
+# ── POWIADOMIENIA ────────────────────────────────────────────────────────────
+alerts:
+  max_offers_per_message: 3   # ile lotów maks. w jednej wiadomości
+  price_drop_percent: 7       # ten sam lot wyślij ponownie, gdy stanieje o tyle %
+  max_post_age_days: 3        # wpisy z blogów starsze niż N dni są pomijane
+  posts_only_from_poland: false   # true = tylko okazje z wylotem z Polski
+  send_run_summary: false     # true = krótkie podsumowanie po każdym przebiegu
+
+# ── ŹRÓDŁA ───────────────────────────────────────────────────────────────────
+# false = wyłączone. Lista z opisami: python -m flight_scanner --list-sources
+sources:
+  rainbow: true        # czartery Rainbow (PL)
+  itaka: true          # czartery Itaka (PL)
+  tui: true            # czartery TUI Polska (tylko w dwie strony)
+  tuifly: true         # czartery TUI fly z Niemiec/Holandii/Belgii
+  corendon: true       # Corendon Airlines (Niemcy → Turcja/Egipt/Kanary)
+  airarabia: true      # Air Arabia (Polska → Emiraty i dalej do Azji)
+  wizzair: true        # Wizz Air
+  ryanair: true        # Ryanair (działa tylko dla kierunków w Europie i okolicach)
+  kiwi: true           # Kiwi.com – loty łączone, tzw. virtual interlining
+  skiplagged: true     # Skiplagged – loty łączone + hidden city
+  deal_feeds: true     # blogi z okazjami (Fly4free, Pepper, Mleczne Podróże...)
+
+# Własne kanały RSS z okazjami (opcjonalnie):
+# extra_feeds:
+#   - name: Mój blog
+#     url: https://example.com/feed/
